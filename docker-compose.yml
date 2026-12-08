@@ -45,7 +45,7 @@ services:
     volumes:
       - stockage:/srv/data/stockage
     ports:
-      - "8000:8000"
+      - "${AFRICXR_PORT:-8000}:8000"
 
   # PACS local : reçoit les rapports validés (PDF encapsulé DICOM).
   orthanc:
