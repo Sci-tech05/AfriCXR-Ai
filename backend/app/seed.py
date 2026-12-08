@@ -8,6 +8,7 @@ Comptes de test (mot de passe commun : Africxr2026!) :
   medecin@demo.bj, radiologue@demo.bj, personnel@demo.bj, admin@demo.bj,
   referent@demo.bj, chercheur@demo.bj
 """
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -63,7 +64,8 @@ def main() -> None:
                      active_le=now))
 
     db.commit()
-    print(f"Base initialisée ({settings.database_url}). Comptes de test : mot de passe {MDP_TEST}")
+    base = re.sub(r":[^:@/]+@", ":***@", settings.database_url)  # jamais de mot de passe dans les journaux
+    print(f"Base initialisée ({base}). Comptes de test : mot de passe {MDP_TEST}")
     for ident, *_ in comptes:
         print("  -", ident)
 
