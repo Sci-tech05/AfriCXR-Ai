@@ -197,7 +197,7 @@ def _region(box: list[int], w: int | None, h: int | None) -> str:
 
 # ---- Moteur à règles ---------------------------------------------------------------
 
-DIAG = re.compile(r"\b(a[- ]t[- ]il|a[- ]t[- ]elle|est[- ]ce qu.{0,20}(a|atteint)|confirme[rz]? (la|une) tub|prescri|traitement|posologie|dose|antibio)", re.I)
+DIAG = re.compile(r"\b(a[- ]t[- ]il|a[- ]t[- ]elle|est[- ]ce qu.{0,3}(il|elle|le patient|la patiente)\b.{0,15}\b(a|atteinte?|souffre)\b|confirme[rz]? (la|une) tub|prescri|traitement|posologie|dose|antibio)", re.I)
 # « Diagnostic » n'est refusé que s'il vise un patient ou l'examen en cours, pas une question de méthode.
 DIAG_PATIENT = re.compile(
     r"diagnosti.{0,40}\b(patient|patiente|ce cas|cet examen|cette (radio|image|radiographie))\b|\b(son|mon|quel est le) diagnostic", re.I)
