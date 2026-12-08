@@ -60,21 +60,47 @@ def _signets(reader) -> list[tuple[str, int]]:
 def _sommaire(pages: list[str]) -> list[tuple[str, int]]:
     """Sans signets : lit la table des matières imprimée (« Titre ....... 12 ») et
     retrouve chaque titre dans le corps du document, à partir de la page annoncée."""
+    entree_re = re.compile(r"^\s*(.+?)\s*(?:[.…]{2,}\s*|\s)(\d{1,4}|[ivxlc]{1,6})\s*$")
     entrees: list[tuple[str, int]] = []
-    for texte in pages[:15]:
-        for ligne in texte.splitlines():
-            m = re.match(r"\s*(.+?)\s*[.…]{4,}\s*(\d{1,4})\s*$", ligne)
+    fin_sommaire = None
+    dans_sommaire = False
+    for i, texte in enumerate(pages[:20]):
+        lignes = [ln.strip() for ln in texte.replace("\xa0", " ").splitlines() if ln.strip()]
+        if re.search(r"table des mati[èe]res|sommaire|^contents$", texte, re.I | re.M):
+            dans_sommaire = True
+        if not dans_sommaire:
+            continue
+        trouvees, attente = [], ""
+        for ln in lignes:
+            if re.match(r"table des mati[èe]res|sommaire$", ln, re.I):
+                continue
+            m = entree_re.match(f"{attente} {ln}".strip())
             if m:
-                entrees.append((re.sub(r"\s+", " ", m.group(1)).strip(), int(m.group(2))))
-    if len(entrees) < 3:
+                trouvees.append((re.sub(r"\s+", " ", m.group(1)).strip(" .…"), m.group(2)))
+                attente = ""
+            else:
+                attente = f"{attente} {ln}".strip()[-300:]  # titre coupé sur deux lignes
+        if len(trouvees) < max(3, len(lignes) // 3):
+            if entrees:
+                break  # fin de la table des matières
+            continue
+        fin_sommaire = i
+        entrees += [(t, int(p)) for t, p in trouvees if p.isdigit()]  # pages romaines : liminaires
+    if len(entrees) < 3 or fin_sommaire is None:
         return []
-    fin_sommaire = max(i for i, t in enumerate(pages[:15]) if re.search(r"[.…]{4,}\s*\d", t))
-    out, depart = [], fin_sommaire + 1
+    out, depart, decalage = [], fin_sommaire + 1, None
     for titre, page_imprimee in entrees:
-        # Le numéro imprimé peut être décalé par rapport à la page du PDF : on cherche autour.
-        candidats = sorted(range(depart, len(pages)), key=lambda q: abs(q + 1 - page_imprimee))[:6]
-        trouve = next((q for q in sorted(candidats) if _position(pages[q], titre) is not None), None)
+        if decalage is None:
+            # Premier titre : recherche dans tout le document pour établir le décalage
+            # entre numéros imprimés et pages du PDF.
+            candidats = range(depart, len(pages))
+        else:
+            centre = page_imprimee - 1 + decalage
+            candidats = [q for q in range(centre - 3, centre + 4) if depart <= q < len(pages)]
+        trouve = next((q for q in candidats if _position(pages[q], titre) is not None), None)
         if trouve is not None:
+            if decalage is None:
+                decalage = trouve - (page_imprimee - 1)
             out.append((titre, trouve))
             depart = trouve
     return out
