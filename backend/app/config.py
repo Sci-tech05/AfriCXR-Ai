@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     ollama_url: str | None = None
     ollama_model: str = "mistral"
 
+    # Assistant : API Claude (Anthropic). Prioritaire sur Ollama quand la clé est définie.
+    # Seules des données non identifiantes sont envoyées (voir routers/assistant.py).
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-opus-5-5"
+    anthropic_effort: str = "medium"  # low | medium | high | xhigh | max
+
     # Clé publique Ed25519 (hex) de KcoMat pour vérifier les paquets de modèles.
     model_signing_public_key: str | None = None
 

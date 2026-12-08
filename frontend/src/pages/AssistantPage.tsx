@@ -11,7 +11,8 @@ const NATURES = { national: "Guide du programme national", reference: "Référen
 
 interface Docs {
   documents: { fichier: string; titre: string; nature: "national" | "reference" | "autre"; sections: string[]; extraits: number }[];
-  moteur: "regles" | "llm_local";
+  moteur: "regles" | "llm_local" | "claude";
+  modele: string | null;
 }
 
 export default function AssistantPage() {
@@ -56,7 +57,7 @@ export default function AssistantPage() {
             titre="Base documentaire validée"
             actions={a("medecin", "radiologue") && <Bouton taille="sm" icone={<FileUp size={14} />} onClick={() => setAjout(true)}>Ajouter</Bouton>}
           >
-            <p className="mb-2 text-xs text-graphite-500">Moteur : {docs.data?.moteur === "llm_local" ? "modèle de langage local" : "règles + recherche documentaire (sans modèle de langage)"}</p>
+            <p className="mb-2 text-xs text-graphite-500">Moteur : {docs.data?.moteur === "claude" ? `Claude (${docs.data.modele}), API Anthropic : seules des données non identifiantes sont transmises` : docs.data?.moteur === "llm_local" ? "modèle de langage local" : "règles + recherche documentaire (sans modèle de langage). Ajoutez AFRICXR_ANTHROPIC_API_KEY pour activer Claude."}</p>
             <ul className="space-y-2 text-sm">
               {docs.data?.documents.map((d) => (
                 <li key={d.fichier}>

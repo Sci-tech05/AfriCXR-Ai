@@ -56,7 +56,7 @@ export default function AssistantPanel({ examenId, onInserer }: { examenId?: num
         {echanges.length === 0 && (
           <div className="text-sm text-graphite-500">
             <p className="mb-2 flex items-center gap-2 font-medium text-graphite-700"><Bot size={16} /> Posez une question en français.</p>
-            <p>L'assistant explique les résultats de l'analyse et cite la base documentaire validée. Il ne pose jamais de diagnostic.</p>
+            <p>L'assistant explique les résultats de l'analyse, répond à vos questions en s'appuyant sur la base documentaire validée et cite ses sources. Il ne pose jamais de diagnostic.</p>
           </div>
         )}
         {echanges.map((e) => (

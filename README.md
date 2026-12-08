@@ -21,7 +21,7 @@ Points clés :
 - **Sécurité** (§12) : JWT de session de 15 min avec renouvellement, verrouillage après 5 échecs, double authentification TOTP, identités patients chiffrées (Fernet), journal d'audit en ajout seul.
 - **Rapports** (§9) : PDF versionnés ; un QR code et l'empreinte SHA-256 permettent de vérifier le document sur `/verifier/<code>`.
 - **Seuils locaux** : proposés, puis validés par un médecin référent (une autre personne), puis activés par l'administrateur. Chaque analyse garde la version du seuil utilisée.
-- **Assistant** : il explique les résultats, cite la base documentaire, refuse de poser un diagnostic et répond « je ne sais pas » hors de la documentation. Un LLM local est possible via Ollama.
+- **Assistant** : propulsé par Claude (API Anthropic) dès que `AFRICXR_ANTHROPIC_API_KEY` est définie (`.env` pour Docker, `backend/.env` en développement). Il répond en langage naturel, garde le fil de la conversation, explique les résultats de l'examen ouvert, rédige des brouillons de conclusion et cite les extraits de la base documentaire qu'il a utilisés. Il refuse de poser un diagnostic ou de prescrire pour un patient et répond « je ne sais pas » quand la documentation ne couvre pas la question. Seules des données non identifiantes quittent le serveur : scores, seuils, qualité, signes cliniques cochés et extraits documentaires (jamais le nom, le pseudonyme, le numéro d'examen ni le texte libre). Sans clé : Ollama local si configuré, sinon un moteur à règles qui cite les extraits.
 - **Temps réel** : notifications par WebSocket.
 
 ## Lancer en développement (Windows)
