@@ -10,6 +10,8 @@ Garde-fous : pas de diagnostic ni de prescription, « je ne sais pas » si la ba
 contient pas la réponse, refus hors périmètre, mention « Générée par IA — à vérifier »,
 journalisation de chaque échange.
 """
+import asyncio
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -43,6 +45,9 @@ class Section:
     titre: str
     texte: str
     fichier: str
+    nature: str = "autre"  # national | reference | autre
+    mots: frozenset = frozenset()
+    mots_titre: frozenset = frozenset()
 
 
 def _norm(s: str) -> str:
@@ -53,45 +58,97 @@ def _norm(s: str) -> str:
 STOP = set("le la les de des du un une et ou a au aux en est que qui quoi pour par sur dans ce cette ces il elle on se sa son ses pas ne plus quel quelle quels quelles comment pourquoi l d qu s y ia".split())
 
 
+def _racine(m: str) -> str:
+    """Racine grossière : sans pluriel, 6 premières lettres (dépister ~ dépistage)."""
+    if len(m) > 4 and m[-1] in "sx":
+        m = m[:-1]
+    return m[:6]
+
+
 def _mots(s: str) -> set[str]:
-    return {m for m in re.findall(r"[a-z0-9]+", _norm(s)) if len(m) > 2 and m not in STOP}
+    return {_racine(m) for m in re.findall(r"[a-z0-9]+", _norm(s)) if len(m) > 2 and m not in STOP}
+
+
+_cache: dict = {"cle": None, "sections": [], "idf": {}}
 
 
 def charger_base() -> list[Section]:
+    """Lit les documents Markdown (sections « ## »). Mis en cache tant qu'aucun fichier ne change."""
+    fichiers = sorted(f for d in DOCS_DIRS if d.exists() for f in d.glob("*.md"))
+    cle = tuple((str(f), f.stat().st_mtime_ns) for f in fichiers)
+    if cle == _cache["cle"]:
+        return _cache["sections"]
     sections: list[Section] = []
-    for d in DOCS_DIRS:
-        if not d.exists():
-            continue
-        for f in sorted(d.glob("*.md")):
-            doc_titre, titre, buf = f.stem, None, []
-            for line in f.read_text(encoding="utf-8").splitlines():
-                if line.startswith("# "):
-                    doc_titre = line[2:].strip()
-                elif line.startswith("## "):
-                    if titre and buf:
-                        sections.append(Section(doc_titre, titre, " ".join(buf).strip(), f.name))
-                    titre, buf = line[3:].strip(), []
-                elif line.strip():
-                    buf.append(line.strip())
+    for f in fichiers:
+        doc_titre, nature, titre, buf = f.stem, "autre", None, []
+
+        def ajouter():
             if titre and buf:
-                sections.append(Section(doc_titre, titre, " ".join(buf).strip(), f.name))
+                texte = " ".join(buf).strip()
+                sections.append(Section(doc_titre, titre, texte, f.name, nature,
+                                        frozenset(_mots(titre) | _mots(texte)), frozenset(_mots(titre))))
+
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.startswith("# "):
+                doc_titre = line[2:].strip()
+            elif line.startswith("Nature :") and titre is None:
+                nature = line.split(":", 1)[1].strip()
+            elif line.startswith("## "):
+                ajouter()
+                titre, buf = line[3:].strip(), []
+            elif line.strip():
+                buf.append(line.strip())
+        ajouter()
+    # Poids des mots (IDF) : un mot présent partout (« tuberculose ») compte peu.
+    freq: dict[str, int] = {}
+    for sec in sections:
+        for m in sec.mots:
+            freq[m] = freq.get(m, 0) + 1
+    n = max(1, len(sections))
+    _cache.update(cle=cle, sections=sections, idf={m: math.log(1 + n / f) for m, f in freq.items()})
     return sections
 
 
 def rechercher(question: str, k: int = 3) -> list[Section]:
     q = _mots(question)
+    sections = charger_base()
+    idf = _cache["idf"]
     scored = []
-    for s in charger_base():
-        mots = _mots(s.titre) | _mots(s.texte)
-        score = len(q & mots) + 2 * len(q & _mots(s.titre))
-        if score >= 2:
-            scored.append((score, s))
+    for s in sections:
+        communs = q & s.mots
+        if len(communs) < 2:
+            continue
+        score = sum(idf.get(m, 0) for m in communs) + sum(idf.get(m, 0) for m in q & s.mots_titre)
+        scored.append((score, s))
     scored.sort(key=lambda x: -x[0])
     return [s for _, s in scored[:k]]
 
 
 def _src(s: Section) -> dict:
     return {"document": s.document, "section": s.titre}
+
+
+def _extrait(s: Section, question: str, taille: int = 480) -> str:
+    """Passage de la section le plus proche de la question (fenêtre de phrases)."""
+    if len(s.texte) <= taille:
+        return s.texte
+    q = _mots(question)
+    phrases = re.split(r"(?<=[.;:!?])\s+", s.texte)
+    meilleur, score_max = 0, -1
+    for i in range(len(phrases)):
+        fenetre, j = "", i
+        while j < len(phrases) and len(fenetre) < taille:
+            fenetre += " " + phrases[j]
+            j += 1
+        score = len(q & _mots(fenetre))
+        if score > score_max:
+            meilleur, score_max = i, score
+    out, j = "", meilleur
+    while j < len(phrases) and len(out) < taille:
+        out += " " + phrases[j]
+        j += 1
+    out = out.strip()
+    return ("… " if meilleur > 0 else "") + out + (" …" if j < len(phrases) else "")
 
 
 # ---- Contexte non nominatif de l'examen -------------------------------------------
@@ -140,13 +197,16 @@ def _region(box: list[int], w: int | None, h: int | None) -> str:
 
 # ---- Moteur à règles ---------------------------------------------------------------
 
-DIAG = re.compile(r"\b(a[- ]t[- ]il|a[- ]t[- ]elle|est[- ]ce qu.{0,20}(a|atteint)|diagnosti|confirme[rz]? (la|une) tub|prescri|traitement|posologie|dose|antibio)", re.I)
+DIAG = re.compile(r"\b(a[- ]t[- ]il|a[- ]t[- ]elle|est[- ]ce qu.{0,20}(a|atteint)|confirme[rz]? (la|une) tub|prescri|traitement|posologie|dose|antibio)", re.I)
+# « Diagnostic » n'est refusé que s'il vise un patient ou l'examen en cours, pas une question de méthode.
+DIAG_PATIENT = re.compile(
+    r"diagnosti.{0,40}\b(patient|patiente|ce cas|cet examen|cette (radio|image|radiographie))\b|\b(son|mon|quel est le) diagnostic", re.I)
 HORS = re.compile(r"\b(meteo|football|politique|recette|blague|bourse|crypto)", re.I)
 
 
 def repondre_regles(question: str, ctx: dict | None) -> tuple[str, list[dict], str | None]:
     qn = _norm(question)
-    if DIAG.search(qn):
+    if DIAG.search(qn) or DIAG_PATIENT.search(qn) or (ctx and "diagnosti" in qn):
         return (
             "Je ne pose pas de diagnostic et je ne propose pas de prescription. Les résultats de l'IA sont des scores de "
             "suspicion ; la conclusion appartient au professionnel qui valide l'examen. Une suspicion de tuberculose doit "
@@ -230,19 +290,26 @@ def repondre_regles(question: str, ctx: dict | None) -> tuple[str, list[dict], s
         txt += f" Niveau de confiance : {a['confiance'] or '—'} ; priorité : {a['priorite']} ({a['message']})."
         if "tuberculose" in a["au_dessus"]:
             txt += " Le score signale une suspicion à confirmer par un test de confirmation."
-        return txt, [{"document": "Notice d'utilisation AfriCXR-AI", "section": "Interprétation des scores"},
-                     {"document": "Carte du modèle africxr-cls (version de démonstration)", "section": "Interprétation"}], None
+        return txt, [{"document": "Notice d'utilisation AfriCXR-AI", "section": "Interprétation des scores"}], None
 
     # Questions générales : recherche documentaire.
     secs = rechercher(question)
-    if re.search(r"protocole|national|que faire|conduite", qn) and not any("national" in _norm(s.document) for s in secs):
+    protocole = re.search(r"protocole|national|que faire|conduite", qn)
+    national_charge = any(s.nature == "national" for s in charger_base())
+    if protocole and not national_charge and not any(s.nature == "reference" for s in secs):
         return ("Je ne sais pas : le guide du programme national de lutte contre la tuberculose n'est pas encore chargé "
                 "dans la base documentaire validée. Le référent médical peut l'ajouter depuis la page Assistant. "
                 "En tout état de cause, une suspicion de tuberculose doit être confirmée par un test biologique.", [], None)
     if not secs:
         return ("Je ne sais pas : la base documentaire validée ne contient pas d'information sur cette question.", [], None)
-    txt = " ".join(f"{s.texte}" for s in secs[:2])
-    return txt, [_src(s) for s in secs[:2]], None
+    # Extraits fidèles (aucune reformulation par le moteur à règles), avec leur source.
+    retenus = secs[:2]
+    txt = "\n\n".join(f"« {_extrait(s, question)} » ({s.titre})" for s in retenus)
+    if any(s.nature == "reference" for s in retenus) and not national_charge:
+        txt += ("\n\nSource : référence internationale. Le guide du programme national n'est pas chargé ; "
+                "en cas de divergence, le protocole national s'applique.")
+    sources = [_src(s) for s in retenus]
+    return txt, [x for i, x in enumerate(sources) if x not in sources[:i]], None
 
 
 async def repondre_llm(question: str, ctx: dict | None) -> tuple[str, list[dict]] | None:
@@ -340,22 +407,44 @@ def signalements(user: Utilisateur = Depends(require_roles("referent_ia")), db: 
 def documents(user: Utilisateur = Depends(require_roles(*ACCES, "admin"))):
     docs = {}
     for s in charger_base():
-        docs.setdefault(s.fichier, {"fichier": s.fichier, "titre": s.document, "sections": []})["sections"].append(s.titre)
+        d = docs.setdefault(s.fichier, {"fichier": s.fichier, "titre": s.document, "nature": s.nature, "sections": [], "extraits": 0})
+        d["extraits"] += 1
+        t = s.titre.split(" — p. ")[0]
+        if t not in d["sections"]:
+            d["sections"].append(t)
     return {"documents": list(docs.values()), "moteur": "llm_local" if settings.ollama_url else "regles"}
 
 
 @router.post("/documents")
-async def ajouter_document(fichier: UploadFile = File(...), titre: str = Form(...),
+async def ajouter_document(fichier: UploadFile = File(...), titre: str = Form(..., min_length=3, max_length=150),
+                           nature: str = Form("autre"),
                            user: Utilisateur = Depends(require_roles("medecin", "radiologue")), db: Session = Depends(get_db)):
-    """Ajout d'un document validé par un médecin référent (Markdown : sections « ## »)."""
-    if not (fichier.filename or "").lower().endswith((".md", ".txt")):
-        raise HTTPException(400, "Format attendu : Markdown (.md) ou texte (.txt) avec des sections « ## Titre »")
-    texte = (await fichier.read()).decode("utf-8", errors="replace")
-    if "## " not in texte:
-        texte = f"## {titre}\n{texte}"
+    """Ajout d'un document validé par un médecin référent : PDF, Markdown (sections « ## ») ou texte."""
+    from ..documents_pdf import NATURES, pdf_en_markdown
+
+    if nature not in NATURES:
+        raise HTTPException(400, "Nature inconnue (national, reference ou autre)")
+    nom_fichier = (fichier.filename or "").lower()
+    if not nom_fichier.endswith((".md", ".txt", ".pdf")):
+        raise HTTPException(400, "Format attendu : PDF, Markdown (.md) ou texte (.txt)")
+    data = await fichier.read()
+    if len(data) > 80 * 1024 * 1024:
+        raise HTTPException(413, "Document trop volumineux (80 Mo maximum)")
+    if nom_fichier.endswith(".pdf"):
+        try:
+            contenu, n = await asyncio.to_thread(pdf_en_markdown, data, titre, nature)
+        except Exception as exc:
+            raise HTTPException(400, "PDF illisible (document scanné sans texte ?)") from exc
+        if n == 0:
+            raise HTTPException(400, "Aucun texte exploitable dans ce PDF (document scanné ?)")
+    else:
+        texte = data.decode("utf-8", errors="replace")
+        if "## " not in texte:
+            texte = f"## {titre}\n{texte}"
+        contenu = f"# {titre}\nNature : {nature}\n\n{texte}"
     nom = re.sub(r"[^a-z0-9]+", "_", _norm(titre)).strip("_")[:60] or "document"
     d = settings.storage_dir / "connaissances"
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"{nom}.md").write_text(f"# {titre}\n\n{texte}", encoding="utf-8")
-    audit.log(db, "document_assistant_ajoute", user=user, objet=f"document:{nom}")
+    (d / f"{nom}.md").write_text(contenu, encoding="utf-8")
+    audit.log(db, "document_assistant_ajoute", user=user, objet=f"document:{nom}", details={"nature": nature})
     return {"ok": True}

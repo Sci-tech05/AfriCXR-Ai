@@ -2,13 +2,15 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { FileUp } from "lucide-react";
 import { useState } from "react";
 import AssistantPanel from "../components/AssistantPanel";
-import { Alerte, Bouton, Carte, Champ, Erreur, Input, Modale, TitrePage } from "../components/ui";
+import { Alerte, Bouton, Carte, Champ, Erreur, Input, Modale, Select, TitrePage } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { dateHeure } from "../lib/format";
 
+const NATURES = { national: "Guide du programme national", reference: "Référence internationale", autre: "Document validé" };
+
 interface Docs {
-  documents: { fichier: string; titre: string; sections: string[] }[];
+  documents: { fichier: string; titre: string; nature: "national" | "reference" | "autre"; sections: string[]; extraits: number }[];
   moteur: "regles" | "llm_local";
 }
 
@@ -23,10 +25,13 @@ export default function AssistantPage() {
   const [ajout, setAjout] = useState(false);
   const [titre, setTitre] = useState("");
   const [fichier, setFichier] = useState<File | null>(null);
+  const [nature, setNature] = useState<keyof typeof NATURES>("national");
+  const [ouvert, setOuvert] = useState<string | null>(null);
   const ajouter = useMutation({
     mutationFn: () => {
       const fd = new FormData();
       fd.append("titre", titre);
+      fd.append("nature", nature);
       fd.append("fichier", fichier!);
       return api.post("/api/assistant/documents", fd);
     },
@@ -56,7 +61,17 @@ export default function AssistantPage() {
               {docs.data?.documents.map((d) => (
                 <li key={d.fichier}>
                   <div className="font-medium">{d.titre}</div>
-                  <div className="text-xs text-graphite-500">{d.sections.join(" · ")}</div>
+                  <div className="text-xs text-graphite-500">
+                    {NATURES[d.nature] ?? d.nature} · {d.sections.length} section{d.sections.length > 1 ? "s" : ""}
+                    {d.sections.length > 6 && (
+                      <button className="ml-1 text-bleu-700 hover:underline" onClick={() => setOuvert(ouvert === d.fichier ? null : d.fichier)}>
+                        {ouvert === d.fichier ? "masquer" : "voir"}
+                      </button>
+                    )}
+                  </div>
+                  {(d.sections.length <= 6 || ouvert === d.fichier) && (
+                    <div className="mt-1 max-h-64 overflow-y-auto text-xs text-graphite-500">{d.sections.join(" · ")}</div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -79,10 +94,15 @@ export default function AssistantPage() {
         </div>
       </div>
       <Modale ouvert={ajout} titre="Ajouter un document validé" onFermer={() => setAjout(false)}
-        pied={<><Bouton onClick={() => setAjout(false)}>Annuler</Bouton><Bouton variante="primaire" disabled={!titre || !fichier || ajouter.isPending} onClick={() => ajouter.mutate()}>Ajouter</Bouton></>}>
-        <p className="text-sm text-graphite-700">En ajoutant ce document, vous attestez l'avoir validé en tant que référent médical (ex. guide du programme national de lutte contre la TB). Format Markdown ou texte, sections « ## Titre ».</p>
+        pied={<><Bouton onClick={() => setAjout(false)}>Annuler</Bouton><Bouton variante="primaire" disabled={!titre || !fichier || ajouter.isPending} onClick={() => ajouter.mutate()}>{ajouter.isPending ? "Import en cours…" : "Ajouter"}</Bouton></>}>
+        <p className="text-sm text-graphite-700">En ajoutant ce document, vous attestez l'avoir validé en tant que référent médical. Formats : PDF (texte, non scanné), Markdown ou texte. Un PDF est découpé selon ses signets ; l'assistant cite la section et la page.</p>
         <Champ label="Titre du document"><Input value={titre} onChange={(e) => setTitre(e.target.value)} /></Champ>
-        <input type="file" accept=".md,.txt" onChange={(e) => setFichier(e.target.files?.[0] ?? null)} className="text-sm" />
+        <Champ label="Nature" aide="Le guide du programme national prévaut sur les références internationales.">
+          <Select value={nature} onChange={(e) => setNature(e.target.value as keyof typeof NATURES)}>
+            {Object.entries(NATURES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Select>
+        </Champ>
+        <input type="file" accept=".pdf,.md,.txt" onChange={(e) => setFichier(e.target.files?.[0] ?? null)} className="text-sm" />
         {ajouter.error && <Erreur erreur={ajouter.error} />}
       </Modale>
     </div>
