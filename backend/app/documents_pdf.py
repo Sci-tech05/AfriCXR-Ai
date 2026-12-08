@@ -15,6 +15,7 @@ import unicodedata
 from pathlib import Path
 
 TAILLE_EXTRAIT = 1500
+SERVICE = re.compile(r"^(acronymes|abr[ée]viations|sigles|remerciements|table des mati[èe]res|sommaire|liste des (tableaux|figures))", re.I)
 NATURES = {"national": "Guide du programme national", "reference": "Référence internationale", "autre": "Document validé"}
 
 
@@ -54,6 +55,29 @@ def _signets(reader) -> list[tuple[str, int]]:
             uniques.append((t, p))
     uniques.sort(key=lambda t: t[1])  # tri stable
     return uniques
+
+
+def _sommaire(pages: list[str]) -> list[tuple[str, int]]:
+    """Sans signets : lit la table des matières imprimée (« Titre ....... 12 ») et
+    retrouve chaque titre dans le corps du document, à partir de la page annoncée."""
+    entrees: list[tuple[str, int]] = []
+    for texte in pages[:15]:
+        for ligne in texte.splitlines():
+            m = re.match(r"\s*(.+?)\s*[.…]{4,}\s*(\d{1,4})\s*$", ligne)
+            if m:
+                entrees.append((re.sub(r"\s+", " ", m.group(1)).strip(), int(m.group(2))))
+    if len(entrees) < 3:
+        return []
+    fin_sommaire = max(i for i, t in enumerate(pages[:15]) if re.search(r"[.…]{4,}\s*\d", t))
+    out, depart = [], fin_sommaire + 1
+    for titre, page_imprimee in entrees:
+        # Le numéro imprimé peut être décalé par rapport à la page du PDF : on cherche autour.
+        candidats = sorted(range(depart, len(pages)), key=lambda q: abs(q + 1 - page_imprimee))[:6]
+        trouve = next((q for q in sorted(candidats) if _position(pages[q], titre) is not None), None)
+        if trouve is not None:
+            out.append((titre, trouve))
+            depart = trouve
+    return out
 
 
 def _position(texte: str, titre: str) -> int | None:
@@ -96,7 +120,7 @@ def pdf_en_markdown(data: bytes, titre: str, nature: str = "autre") -> tuple[str
 
     reader = PdfReader(io.BytesIO(data))
     pages = [_propre(p.extract_text() or "") for p in reader.pages]
-    signets = _signets(reader)
+    signets = _signets(reader) or _sommaire(pages)
     sections: list[tuple[str, list[tuple[int, str]]]] = []
     if signets:
         for i, (t, p) in enumerate(signets):
@@ -123,6 +147,8 @@ def pdf_en_markdown(data: bytes, titre: str, nature: str = "autre") -> tuple[str
     lignes = [f"# {titre}", f"Nature : {nature}", ""]
     n = 0
     for t, morceaux in sections:
+        if SERVICE.search(t):
+            continue  # pages de service : rien à citer
         for page, texte in _extraits(morceaux):
             if len(texte) < 80 or len(re.sub(r"[\d\s]+", " ", texte.replace(t, "")).strip()) < 120:
                 continue  # titres seuls, pages de garde de chapitre, pages blanches
