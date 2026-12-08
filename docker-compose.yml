@@ -21,8 +21,12 @@ services:
     restart: unless-stopped
     environment:
       AFRICXR_STORAGE_DIR: /srv/data/stockage
+      # Vrai modèle : déposer le fichier dans ./modeles puis décommenter.
+      # AFRICXR_MODEL_ONNX: /srv/modeles/africxr-cls.onnx
+      # AFRICXR_MODEL_VERSION: "2.0.0"
     volumes:
       - stockage:/srv/data/stockage
+      - ./modeles:/srv/modeles:ro
 
   api:
     build:

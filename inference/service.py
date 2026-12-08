@@ -27,6 +27,60 @@ CLASSES = ["tuberculose", "pneumonie", "opacite_pulmonaire", "epanchement_pleura
 MODELE = {"nom": "africxr-cls", "version": "1.2.0"}
 MODELE_QC = "africxr-qc 1.0.0"
 
+
+
+# ---- Modèle réel optionnel (ONNX) ---------------------------------------------------
+# AFRICXR_MODEL_ONNX=/chemin/modele.onnx active la vraie classification.
+# Contrat attendu du modèle : entrée float32 [1, C, H, W] (C = 1 ou 3), image
+# normalisée dans [0, 1] puis (x - moyenne) / écart-type ; sortie [1, 6] de logits
+# multi-label dans l'ordre de CLASSES. Variables : AFRICXR_MODEL_MOYENNE,
+# AFRICXR_MODEL_ECART (défauts ImageNet 0.485 / 0.229), AFRICXR_MODEL_VERSION.
+class ModeleOnnx:
+    def __init__(self, chemin: str):
+        import onnxruntime as ort  # dépendance optionnelle
+
+        self.session = ort.InferenceSession(chemin, providers=ort.get_available_providers())
+        entree = self.session.get_inputs()[0]
+        self.nom_entree = entree.name
+        _, c, h, w = entree.shape
+        self.canaux = c if isinstance(c, int) else 3
+        self.taille = (w if isinstance(w, int) else 224, h if isinstance(h, int) else 224)
+        self.moyenne = float(os.environ.get("AFRICXR_MODEL_MOYENNE", 0.485))
+        self.ecart = float(os.environ.get("AFRICXR_MODEL_ECART", 0.229))
+        self.peripherique = "gpu" if "CUDAExecutionProvider" in self.session.get_providers() else "cpu"
+
+    def _probas(self, a: np.ndarray) -> np.ndarray:
+        x = ((a - self.moyenne) / self.ecart)[None, None].astype(np.float32)
+        x = np.repeat(x, self.canaux, axis=1)
+        logits = np.asarray(self.session.run(None, {self.nom_entree: x})[0]).reshape(-1)[: len(CLASSES)]
+        return 1.0 / (1.0 + np.exp(-logits))
+
+    def predire(self, img: Image.Image) -> tuple[dict[str, float], float]:
+        """Scores par classe et incertitude par augmentation au test (TTA).
+
+        L'incertitude est l'écart maximal entre les prédictions sur l'image d'origine,
+        son miroir et deux légers recadrages : un modèle stable donne des scores proches.
+        """
+        base = img.resize(self.taille, Image.BILINEAR)
+        w, h = img.size
+        m = int(min(w, h) * 0.04)
+        vues = [
+            base,
+            base.transpose(Image.FLIP_LEFT_RIGHT),
+            img.crop((m, m, w - m, h - m)).resize(self.taille, Image.BILINEAR),
+            img.crop((0, 0, w - m, h - m)).resize(self.taille, Image.BILINEAR),
+        ]
+        p = np.stack([self._probas(np.asarray(v, dtype=np.float32) / 255.0) for v in vues])
+        moyenne = p.mean(axis=0)
+        incertitude = float(np.clip((p.max(axis=0) - p.min(axis=0)).max() * 1.5, 0, 0.95))
+        return {c: float(moyenne[i]) for i, c in enumerate(CLASSES)}, incertitude
+
+
+MODELE_REEL: ModeleOnnx | None = None
+if os.environ.get("AFRICXR_MODEL_ONNX"):
+    MODELE_REEL = ModeleOnnx(os.environ["AFRICXR_MODEL_ONNX"])
+    MODELE["version"] = os.environ.get("AFRICXR_MODEL_VERSION", MODELE["version"])
+
 app = FastAPI(title="AfriCXR-AI — service d'inférence", version="0.1.0")
 _stats = {"analyses": 0, "duree_totale_ms": 0}
 
@@ -138,6 +192,13 @@ class Pipeline:
         self.scenario = SCENARIOS[int.from_bytes(digest[8:10], "big") % len(SCENARIOS)]
 
     def classifier(self) -> tuple[list[dict], float]:
+        if MODELE_REEL is not None:
+            scores, incertitude = MODELE_REEL.predire(self.image)
+            if self.qc["verdict"] == "limite":
+                incertitude += 0.05
+            if self.secondaire:
+                incertitude += 0.05
+            return [{"classe": c, "score": round(scores[c], 2)} for c in CLASSES], round(min(incertitude, 0.95), 2)
         rng = self.rng
         scores = {c: float(rng.uniform(0.02, 0.22)) for c in CLASSES}
         incertitude = float(rng.uniform(0.04, 0.14))
@@ -207,8 +268,8 @@ def health():
     n = _stats["analyses"]
     return {
         "ok": True,
-        "mode": "developpement (scores simulés)",
-        "peripherique": "cpu",
+        "mode": "modèle ONNX (localisation et cartes simulées)" if MODELE_REEL else "developpement (scores simulés)",
+        "peripherique": MODELE_REEL.peripherique if MODELE_REEL else "cpu",
         "modeles": [MODELE_QC, f"{MODELE['nom']} {MODELE['version']}"],
         "analyses": n,
         "temps_moyen_ms": round(_stats["duree_totale_ms"] / n) if n else None,

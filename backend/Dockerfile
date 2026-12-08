@@ -14,7 +14,7 @@ COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY --from=interface /srv/frontend/dist /srv/frontend/dist
-RUN useradd --system --uid 1000 africxr && mkdir -p /srv/data && chown -R africxr /srv/data
+RUN useradd --system --uid 1000 africxr && mkdir -p /srv/data/stockage && chown -R africxr /srv/data
 USER africxr
 EXPOSE 8000
 # Le jeu de démonstration n'est créé que si la base est vide.

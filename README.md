@@ -47,6 +47,17 @@ Ouvrir http://localhost:5173. Pour repartir de zéro, supprimer le dossier `data
 
 Tests : `cd backend; ..\.venv\Scripts\python -m pytest`
 
+## Brancher le vrai modèle
+
+Le service d'inférence charge un modèle **ONNX** si `AFRICXR_MODEL_ONNX` est définie (dans Docker : déposer le fichier dans `modeles/` et décommenter les lignes dans `docker-compose.yml`).
+
+- Entrée : `float32 [1, C, H, W]` (C = 1 ou 3), pixels dans [0, 1] puis normalisés `(x - AFRICXR_MODEL_MOYENNE) / AFRICXR_MODEL_ECART` (défauts 0,485 / 0,229).
+- Sortie : `[1, 6]` logits multi-label dans l'ordre : tuberculose, pneumonie, opacité pulmonaire, épanchement pleural, pneumothorax, cardiomégalie.
+- Incertitude : écart entre les prédictions sur 4 vues (original, miroir, 2 recadrages). Au-delà de 0,30, l'IA s'abstient.
+- La localisation et les cartes d'attention restent simulées tant qu'un modèle de détection et un vrai Grad-CAM ne sont pas branchés. `/health` indique le mode actif.
+
+Export depuis PyTorch : `torch.onnx.export(modele, torch.randn(1, 3, 224, 224), "africxr-cls.onnx", input_names=["image"], output_names=["logits"])`.
+
 ## Comptes de démonstration
 
 Mot de passe commun : `Africxr2026!` (à changer en dehors de la démonstration).
