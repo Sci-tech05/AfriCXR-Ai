@@ -66,7 +66,9 @@ def _racine(m: str) -> str:
 
 
 def _mots(s: str) -> set[str]:
-    return {_racine(m) for m in re.findall(r"[a-z0-9]+", _norm(s)) if len(m) > 2 and m not in STOP}
+    mots = {_racine(m) for m in re.findall(r"[a-z0-9]+", _norm(s)) if len(m) > 2 and m not in STOP}
+    # Sigles médicaux de deux lettres écrits en capitales (MR, RR, TB, UR…).
+    return mots | {m.lower() for m in re.findall(r"(?<![A-Za-z])[A-Z]{2}(?![A-Za-z])", s)}
 
 
 _cache: dict = {"cle": None, "sections": [], "idf": {}}
