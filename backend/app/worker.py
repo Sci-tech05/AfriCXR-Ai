@@ -5,6 +5,7 @@ d'analyse » sont remis en file au redémarrage (reprise après coupure, §11).
 Sur le serveur Edge, on peut la remplacer par Redis + arq sans changer l'API.
 """
 import asyncio
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -71,13 +72,14 @@ class AnalyseQueue:
         info = await asyncio.to_thread(self._demarrer, exam_id)
         if info is None:
             return
-        numero, image_rel, secondaire = info
+        numero, image_rel, secondaire, seuils = info
         png = abs_path(image_rel).read_bytes()
         # Seuls le numéro d'examen et les pixels pseudonymisés sont envoyés.
         r = await client.post(
             "/infer",
             files={"image": ("image.png", png, "image/png")},
-            data={"examen_id": numero, "forcer": str(forcer).lower(), "image_secondaire": str(secondaire).lower()},
+            data={"examen_id": numero, "forcer": str(forcer).lower(), "image_secondaire": str(secondaire).lower(),
+                  "seuils": json.dumps(seuils)},
         )
         r.raise_for_status()
         await asyncio.to_thread(self._enregistrer, exam_id, r.json(), forcer)
@@ -91,7 +93,8 @@ class AnalyseQueue:
             ex.statut = "en_analyse"
             db.commit()
             hub.publish({"type": "examen", "id": ex.id, "statut": ex.statut})
-            return ex.numero, ex.image_path, ex.image_secondaire
+            seuils = {c: v["valeur"] for c, v in seuils_actifs(db).items()}
+            return ex.numero, ex.image_path, ex.image_secondaire, seuils
         finally:
             db.close()
 
@@ -133,6 +136,17 @@ class AnalyseQueue:
                 audit.log(db, "controle_qualite_refus", objet=f"examen:{ex.numero}", technique=True,
                           details={"score": q["score"]})
                 hub.publish({"type": "examen", "id": ex.id, "statut": ex.statut, "priorite": ex.priorite})
+                return
+
+            if out.get("modele") is None:
+                # Aucun modèle IA installé : contrôle qualité seul, lecture humaine sans score.
+                ex.statut = "a_valider"
+                ex.priorite = None
+                db.commit()
+                audit.log(db, "analyse_sans_modele", objet=f"examen:{ex.numero}", technique=True,
+                          details={"qualite": q["verdict"]})
+                hub.publish({"type": "examen", "id": ex.id, "numero": ex.numero, "statut": ex.statut,
+                             "message": "Aucun modèle IA installé — lecture humaine"})
                 return
 
             seuils = seuils_actifs(db)

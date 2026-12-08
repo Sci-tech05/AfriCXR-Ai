@@ -302,7 +302,7 @@ def _pdf(data: dict, ex: Examen, etab: Etablissement, empreinte: str, code: str)
     # Lecture du professionnel
     lec = data["lecture"]
     bloc = [Paragraph("Lecture du professionnel", st["h2"]),
-            Paragraph(f"Décision : <b>{DECISIONS[lec['decision']]}</b>", st["base"])]
+            Paragraph(f"Décision : <b>{DECISIONS[lec['decision']] if a else 'Lecture humaine (sans analyse IA)'}</b>", st["base"])]
     corr = lec["corrections"] or {}
     if lec["decision"] == "modifie" and corr:
         retenues = ", ".join(LIBELLES_CLASSES.get(c, c) for c in corr.get("classes", [])) or "aucune anomalie retenue"

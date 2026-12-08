@@ -13,7 +13,7 @@ Le seuil local est ajusté au contexte du centre (objectif de dépistage actif �
 L'IA s'abstient lorsque son incertitude dépasse le seuil d'incertitude (0,30 par défaut). L'examen est alors marqué « Non concluant » et aucun score n'est mis en avant. Causes fréquentes : image limite (rotation, inspiration insuffisante, exposition), incidence inhabituelle, population ou appareil peu représentés dans les données d'entraînement. Conduite : lecture humaine obligatoire et, si la qualité est en cause, nouvelle acquisition.
 
 ## Carte d'attention
-La carte d'attention (Grad-CAM) colore les zones de l'image qui ont le plus influencé le score d'une classe. Elle n'est pas une délimitation de la lésion : elle aide à vérifier que le modèle s'appuie sur une région pertinente des champs pulmonaires. Une attention située hors des poumons (marqueurs, bords de l'image) doit faire douter du résultat.
+La carte d'attention est calculée par occlusion : on masque l'image morceau par morceau et on mesure de combien le score du modèle baisse. Elle colore les zones qui ont le plus influencé le score d'une classe. Elle n'est pas une délimitation de la lésion : elle aide à vérifier que le modèle s'appuie sur une région pertinente des champs pulmonaires. Une attention située hors des poumons (marqueurs, bords de l'image) doit faire douter du résultat.
 
 ## Contrôle qualité
 Avant toute prédiction, l'image est contrôlée : exposition, contraste, résolution, cadrage. Une image « Insuffisante » ne reçoit aucun score, sauf analyse forcée par un radiologue avec motif ; le rapport mentionne alors l'avertissement qualité. Une image « Limite » est analysée mais doit être lue avec prudence.

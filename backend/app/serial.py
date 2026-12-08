@@ -156,7 +156,9 @@ def examen_resume(ex: Examen, user: Utilisateur) -> dict:
         "cree_le": ex.cree_le,
         "statut": ex.statut,
         "priorite": ex.priorite,
-        "message": derniere.message if derniere else ("Nouvelle acquisition recommandée" if ex.statut == "qualite_insuffisante" else None),
+        "message": derniere.message if derniere else (
+            "Nouvelle acquisition recommandée" if ex.statut == "qualite_insuffisante"
+            else "Lecture humaine (sans analyse IA)" if ex.statut == "a_valider" else None),
         "patient": {
             "id": ex.patient.id,
             "pseudonyme": ex.patient.pseudonyme,

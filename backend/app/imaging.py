@@ -67,12 +67,13 @@ def lire_image(data: bytes, filename: str) -> ImageImportee:
     else:
         try:
             img = Image.open(io.BytesIO(data))
+            format_source = img.format  # exif_transpose renvoie une copie sans format
             img = ImageOps.exif_transpose(img)
         except Exception as exc:
             raise ValueError("Fichier image illisible (formats acceptés : DICOM, PNG, JPEG)") from exc
-        if img.format not in ("PNG", "JPEG", "MPO"):
+        if format_source not in ("PNG", "JPEG", "MPO"):
             raise ValueError("Format non accepté (DICOM, PNG ou JPEG uniquement)")
-        fmt = img.format.lower()
+        fmt = format_source.lower()
         if img.mode in ("I;16", "I", "F"):
             img = Image.fromarray(_to_uint8(np.asarray(img)), mode="L")
         else:

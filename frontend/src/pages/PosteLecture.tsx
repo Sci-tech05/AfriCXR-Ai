@@ -136,6 +136,7 @@ export default function PosteLecture() {
       nav(`/examens/${examenId}/rapport`);
     },
   });
+  const ia = useQuery({ queryKey: ["ia"], queryFn: () => api.get<{ modele_installe: boolean }>("/api/ia/etat") });
   const lancer = useMutation({
     mutationFn: () => api.post(`/api/examens/${examenId}/analyser`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["examen", examenId] }),
@@ -273,7 +274,10 @@ export default function PosteLecture() {
                 ) : (
                   <>
                     <p>Aucune analyse IA : lecture humaine seule.</p>
-                    {!termine && e.statut !== "annule" && a("medecin", "radiologue", "personnel") && (
+                    {ia.data && !ia.data.modele_installe && (
+                      <p className="text-xs text-graphite-500">Aucun modèle IA n'est installé sur ce serveur. Le contrôle qualité a été réalisé ; aucun score n'est produit.</p>
+                    )}
+                    {!termine && e.statut !== "annule" && ia.data?.modele_installe && a("medecin", "radiologue", "personnel") && (
                       <Bouton icone={<Play size={15} />} onClick={() => lancer.mutate()} disabled={lancer.isPending}>Lancer l'analyse IA</Bouton>
                     )}
                   </>
@@ -351,7 +355,7 @@ export default function PosteLecture() {
         {termine && derniereVal && !revalider && (
           <div className="flex flex-wrap items-center gap-4 text-sm">
             <span>
-              <b>{derniereVal.decision === "valide" ? "Analyse confirmée" : derniereVal.decision === "modifie" ? "Analyse modifiée" : "Analyse IA rejetée"}</b> par {derniereVal.valideur?.nom} le {dateHeure(derniereVal.cree_le)} (version {derniereVal.version})
+              <b>{!analyse ? "Lecture humaine (sans analyse IA)" : derniereVal.decision === "valide" ? "Analyse confirmée" : derniereVal.decision === "modifie" ? "Analyse modifiée" : "Analyse IA rejetée"}</b> par {derniereVal.valideur?.nom} le {dateHeure(derniereVal.cree_le)} (version {derniereVal.version})
             </span>
             <span className="max-w-xl truncate text-graphite-700" title={derniereVal.conclusion}>« {derniereVal.conclusion} »</span>
             <div className="ml-auto flex gap-2">

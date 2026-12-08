@@ -35,7 +35,7 @@ async def etat_ia(user: Utilisateur = Depends(get_current_user)):
         etat = "occupe" if file_analyses.taille > 0 else "disponible"
     except Exception:
         info, etat = {}, "hors_service"
-    return {"etat": etat, "file": file_analyses.taille, "service": info}
+    return {"etat": etat, "file": file_analyses.taille, "modele_installe": bool(info.get("modele_installe")), "service": info}
 
 
 # ---- P10 Statistiques -------------------------------------------------------------

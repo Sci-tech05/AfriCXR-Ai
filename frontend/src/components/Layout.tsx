@@ -51,11 +51,15 @@ const ADMIN: Lien[] = [
 function Voyant() {
   const { data } = useQuery({
     queryKey: ["ia"],
-    queryFn: () => api.get<{ etat: "disponible" | "occupe" | "hors_service"; file: number }>("/api/ia/etat"),
+    queryFn: () => api.get<{ etat: "disponible" | "occupe" | "hors_service"; file: number; modele_installe: boolean }>("/api/ia/etat"),
     refetchInterval: 10_000,
   });
-  const etat = data?.etat ?? "hors_service";
-  const libelle = { disponible: "Service IA disponible", occupe: "Service IA occupé", hors_service: "Service IA hors service" }[etat];
+  const brut = data?.etat ?? "hors_service";
+  const etat = brut !== "hors_service" && data && !data.modele_installe ? "occupe" : brut;
+  const libelle =
+    brut !== "hors_service" && data && !data.modele_installe
+      ? "Aucun modèle IA installé — lecture humaine"
+      : { disponible: "Service IA disponible", occupe: "Service IA occupé", hors_service: "Service IA hors service" }[brut];
   return (
     <div className="flex items-center gap-2 rounded-md bg-nuit-800 px-3 py-1.5 text-xs text-graphite-200" title={libelle}>
       <span

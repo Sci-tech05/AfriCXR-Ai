@@ -5,7 +5,7 @@ Aide à la lecture des radiographies thoraciques pour les centres de santé.
 
 Référence fonctionnelle : `AfriCXR-AI_Specifications_Fonctionnelles_Plateforme_v1.0.pdf`.
 
-> ⚠️ **Les scores de l'IA sont simulés.** Le service d'inférence suit le contrat §7.3 (scores, incertitude, abstention, boîtes, cartes d'attention), mais les valeurs sont calculées de façon déterministe à partir de l'image. Seul le **contrôle qualité** est réel (analyse d'image). Il faut brancher le modèle entraîné dans `inference/service.py` (classe `Pipeline`) avant tout usage clinique.
+> **Aucun résultat n'est simulé.** Tant qu'aucun modèle n'est installé, la plateforme fait le contrôle qualité des images et organise la lecture humaine, sans aucun score. Les scores, zones et cartes d'attention n'apparaissent qu'avec un vrai modèle (voir « Brancher le vrai modèle »).
 
 ## Architecture
 
@@ -43,7 +43,7 @@ cd backend; ..\.venv\Scripts\python -m app.seed; ..\.venv\Scripts\python -m uvic
 npm --prefix frontend run dev
 ```
 
-Ouvrir http://localhost:5173. Pour repartir de zéro, supprimer le dossier `data/` et relancer le seed.
+Ouvrir http://localhost:5173. Le seed crée l'établissement, les comptes de test et les seuils initiaux, sans aucun patient ni examen. Pour repartir de zéro, supprimer le dossier `data/` et relancer le seed.
 
 Tests : `cd backend; ..\.venv\Scripts\python -m pytest`
 
@@ -53,8 +53,9 @@ Le service d'inférence charge un modèle **ONNX** si `AFRICXR_MODEL_ONNX` est d
 
 - Entrée : `float32 [1, C, H, W]` (C = 1 ou 3), pixels dans [0, 1] puis normalisés `(x - AFRICXR_MODEL_MOYENNE) / AFRICXR_MODEL_ECART` (défauts 0,485 / 0,229).
 - Sortie : `[1, 6]` logits multi-label dans l'ordre : tuberculose, pneumonie, opacité pulmonaire, épanchement pleural, pneumothorax, cardiomégalie.
-- Incertitude : écart entre les prédictions sur 4 vues (original, miroir, 2 recadrages). Au-delà de 0,30, l'IA s'abstient.
-- La localisation et les cartes d'attention restent simulées tant qu'un modèle de détection et un vrai Grad-CAM ne sont pas branchés. `/health` indique le mode actif.
+- Incertitude : écart entre les prédictions sur 4 vues (original, léger zoom, 2 légers décalages). Au-delà de 0,30, l'IA s'abstient.
+- Cartes d'attention et zones : calculées par **occlusion** avec le modèle lui-même (on masque l'image par carrés et on mesure la baisse du score). Grille réglable par `AFRICXR_OCCLUSION_GRILLE` (défaut 8, soit 225 passages du modèle). Une zone n'est tracée que pour une classe au-dessus du seuil local.
+- **Sans modèle installé**, rien n'est inventé : le contrôle qualité est fait, puis l'examen part en lecture humaine, sans score ni carte. `/health` indique `modele_installe`.
 
 Export depuis PyTorch : `torch.onnx.export(modele, torch.randn(1, 3, 224, 224), "africxr-cls.onnx", input_names=["image"], output_names=["logits"])`.
 
