@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/* Palette du Blueprint §8 : graphite et bleu-nuit, une seule couleur d'accent
+   réservée à la priorité clinique, pas de rouge/vert saturés. */
+@theme {
+  --font-sans: "Segoe UI", "Inter", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  --color-nuit-950: #0d1522;
+  --color-nuit-900: #172338;
+  --color-nuit-800: #1f2e47;
+  --color-nuit-700: #2b3d5b;
+  --color-nuit-600: #3d5276;
+
+  --color-graphite-900: #1f2630;
+  --color-graphite-700: #3b4656;
+  --color-graphite-500: #64707f;
+  --color-graphite-400: #8a94a1;
+  --color-graphite-300: #b7bfc9;
+  --color-graphite-200: #d9dee5;
+  --color-graphite-100: #eef1f5;
+  --color-graphite-50: #f6f7f9;
+
+  --color-bleu-700: #1e4fa8;
+  --color-bleu-600: #2a62c4;
+  --color-bleu-100: #e3ecfa;
+
+  /* Accent unique : priorité clinique */
+  --color-accent-700: #9a330a;
+  --color-accent-600: #c2410c;
+  --color-accent-100: #fbe9df;
+
+  /* Teintes sourdes pour les statuts secondaires */
+  --color-ambre-700: #8a5a12;
+  --color-ambre-100: #f7eedb;
+  --color-sauge-700: #3d6352;
+  --color-sauge-100: #e4eee9;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-graphite-50 text-graphite-900 antialiased;
+  font-feature-settings: "tnum" 1;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-bleu-600);
+  outline-offset: 2px;
+}

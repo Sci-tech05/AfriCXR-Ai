@@ -1,0 +1,62 @@
+# Déploiement sur le serveur Edge d'un établissement.
+# Usage : cp .env.example .env  (puis changer les secrets)  &&  docker compose up -d --build
+# Interface : http://<serveur>:8000
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: africxr
+      POSTGRES_USER: africxr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U africxr"]
+      interval: 5s
+      retries: 10
+
+  inference:
+    build: ./inference
+    restart: unless-stopped
+    environment:
+      AFRICXR_STORAGE_DIR: /srv/data/stockage
+    volumes:
+      - stockage:/srv/data/stockage
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      inference: { condition: service_started }
+    env_file: .env
+    environment:
+      AFRICXR_DATABASE_URL: postgresql+psycopg://africxr:${POSTGRES_PASSWORD}@postgres:5432/africxr
+      AFRICXR_STORAGE_DIR: /srv/data/stockage
+      AFRICXR_INFERENCE_URL: http://inference:8001
+      AFRICXR_ORTHANC_URL: http://orthanc:8042
+    volumes:
+      - stockage:/srv/data/stockage
+    ports:
+      - "8000:8000"
+
+  # PACS local : reçoit les rapports validés (PDF encapsulé DICOM).
+  orthanc:
+    image: orthancteam/orthanc:latest
+    restart: unless-stopped
+    environment:
+      ORTHANC__AUTHENTICATION_ENABLED: "false"
+      ORTHANC__DICOM_AET: AFRICXR
+    volumes:
+      - orthanc:/var/lib/orthanc/db
+    ports:
+      - "127.0.0.1:8042:8042"
+      - "4242:4242"
+
+volumes:
+  pgdata:
+  stockage:
+  orthanc:

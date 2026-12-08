@@ -1,0 +1,90 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { FileUp } from "lucide-react";
+import { useState } from "react";
+import AssistantPanel from "../components/AssistantPanel";
+import { Alerte, Bouton, Carte, Champ, Erreur, Input, Modale, TitrePage } from "../components/ui";
+import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { dateHeure } from "../lib/format";
+
+interface Docs {
+  documents: { fichier: string; titre: string; sections: string[] }[];
+  moteur: "regles" | "llm_local";
+}
+
+export default function AssistantPage() {
+  const { a } = useAuth();
+  const docs = useQuery({ queryKey: ["docs"], queryFn: () => api.get<Docs>("/api/assistant/documents") });
+  const sig = useQuery({
+    queryKey: ["signalements"],
+    queryFn: () => api.get<{ id: number; question: string; reponse: string; motif: string; cree_le: string }[]>("/api/assistant/signalements"),
+    enabled: a("referent_ia"),
+  });
+  const [ajout, setAjout] = useState(false);
+  const [titre, setTitre] = useState("");
+  const [fichier, setFichier] = useState<File | null>(null);
+  const ajouter = useMutation({
+    mutationFn: () => {
+      const fd = new FormData();
+      fd.append("titre", titre);
+      fd.append("fichier", fichier!);
+      return api.post("/api/assistant/documents", fd);
+    },
+    onSuccess: () => {
+      setAjout(false);
+      docs.refetch();
+    },
+  });
+
+  return (
+    <div className="p-6">
+      <TitrePage titre="Assistant IA" sousTitre="Questions générales : protocoles, utilisation du logiciel, limites de l'outil" />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="h-[calc(100vh-11rem)] min-h-[500px] overflow-hidden rounded-lg border border-graphite-200 bg-graphite-50">
+          <AssistantPanel />
+        </div>
+        <div className="space-y-4">
+          <Alerte ton="info">
+            L'assistant fonctionne hors ligne, ne reçoit jamais le nom du patient, cite ses sources et répond « je ne sais pas » si la base documentaire ne contient pas la réponse. Il ne pose jamais de diagnostic.
+          </Alerte>
+          <Carte
+            titre="Base documentaire validée"
+            actions={a("medecin", "radiologue") && <Bouton taille="sm" icone={<FileUp size={14} />} onClick={() => setAjout(true)}>Ajouter</Bouton>}
+          >
+            <p className="mb-2 text-xs text-graphite-500">Moteur : {docs.data?.moteur === "llm_local" ? "modèle de langage local" : "règles + recherche documentaire (sans modèle de langage)"}</p>
+            <ul className="space-y-2 text-sm">
+              {docs.data?.documents.map((d) => (
+                <li key={d.fichier}>
+                  <div className="font-medium">{d.titre}</div>
+                  <div className="text-xs text-graphite-500">{d.sections.join(" · ")}</div>
+                </li>
+              ))}
+            </ul>
+          </Carte>
+          {a("referent_ia") && (
+            <Carte titre="Réponses signalées">
+              {sig.data?.length ? (
+                <ul className="space-y-3 text-sm">
+                  {sig.data.map((s) => (
+                    <li key={s.id} className="rounded border border-graphite-200 p-2">
+                      <div className="text-xs text-graphite-500">{dateHeure(s.cree_le)}</div>
+                      <div className="font-medium">{s.question}</div>
+                      <div className="text-xs text-accent-700">Motif : {s.motif}</div>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-sm text-graphite-500">Aucun signalement.</p>}
+            </Carte>
+          )}
+        </div>
+      </div>
+      <Modale ouvert={ajout} titre="Ajouter un document validé" onFermer={() => setAjout(false)}
+        pied={<><Bouton onClick={() => setAjout(false)}>Annuler</Bouton><Bouton variante="primaire" disabled={!titre || !fichier || ajouter.isPending} onClick={() => ajouter.mutate()}>Ajouter</Bouton></>}>
+        <p className="text-sm text-graphite-700">En ajoutant ce document, vous attestez l'avoir validé en tant que référent médical (ex. guide du programme national de lutte contre la TB). Format Markdown ou texte, sections « ## Titre ».</p>
+        <Champ label="Titre du document"><Input value={titre} onChange={(e) => setTitre(e.target.value)} /></Champ>
+        <input type="file" accept=".md,.txt" onChange={(e) => setFichier(e.target.files?.[0] ?? null)} className="text-sm" />
+        {ajouter.error && <Erreur erreur={ajouter.error} />}
+      </Modale>
+    </div>
+  );
+}
