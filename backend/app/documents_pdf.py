@@ -15,7 +15,7 @@ import unicodedata
 from pathlib import Path
 
 TAILLE_EXTRAIT = 1500
-SERVICE = re.compile(r"^(acronymes|abr[ée]viations|sigles|remerciements|table des mati[èe]res|sommaire|liste des (tableaux|figures))", re.I)
+SERVICE = re.compile(r"^(acronymes|abr[ée]viations|sigles|remerciements|table des mati[èe]res|sommaire|liste des (tableaux|figures)|r[ée]f[ée]rences|bibliographie)", re.I)
 NATURES = {"national": "Guide du programme national", "reference": "Référence internationale", "autre": "Document validé"}
 
 
